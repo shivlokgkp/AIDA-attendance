@@ -222,4 +222,38 @@ elif page == "Mark Attendance (Student)":
             df.at[idx, target_date] = "P"
             save_attendance(df)
             st.success(
-                f"Marked Present: SNo {df.at[idx, 'SNo']} | {df.at[idx, 'Name']} | {target_date
+                f"Marked Present: SNo {df.at[idx, 'SNo']} | {df.at[idx, 'Name']} | {target_date}"
+            )
+
+
+# ----------------------------
+# Page 4: Attendance Sheet
+# ----------------------------
+else:
+    st.title("Attendance Sheet")
+
+    df = load_attendance()
+    date_cols = [c for c in df.columns if c not in BASE_COLUMNS]
+    selected_view_date = (
+        st.selectbox("Summary for Date", date_cols, index=len(date_cols) - 1)
+        if date_cols
+        else date.today().strftime("%d-%m-%Y")
+    )
+
+    total = len(df)
+    present = int((df[selected_view_date] == "P").sum()) if selected_view_date in df.columns else 0
+    absent = max(0, total - present)
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Total Registered", total)
+    c2.metric("Present", present)
+    c3.metric("Absent", absent)
+
+    st.dataframe(df, use_container_width=True, hide_index=True)
+
+    st.download_button(
+        label="Download attendance.csv",
+        data=df.to_csv(index=False).encode("utf-8"),
+        file_name="attendance.csv",
+        mime="text/csv",
+    )
