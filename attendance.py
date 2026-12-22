@@ -14,6 +14,7 @@ import streamlit as st
 BASE_DIR = Path(__file__).parent
 ATTENDANCE_FILE = BASE_DIR / "attendance.csv"
 BASE_COLUMNS = ["SNo", "Name", "Emailid", "contact no"]
+DEFAULT_APP_URL = "https://aida-attendance.streamlit.app"
 
 _file_lock = threading.Lock()
 
@@ -21,8 +22,30 @@ st.set_page_config(page_title="AIDA QR Attendance", page_icon="📋", layout="wi
 
 
 # ----------------------------
-# CSV Helpers
+# URL & CSV Helpers
 # ----------------------------
+def get_base_url() -> str:
+    # 1. Explicit override via Streamlit Cloud Secrets
+    try:
+        secret_url = st.secrets.get("APP_URL", "")
+        if secret_url:
+            return str(secret_url).strip().rstrip("/")
+    except Exception:
+        pass
+
+    # 2. Infer from incoming request headers on Streamlit Cloud
+    try:
+        headers = st.context.headers
+        host = headers.get("host") or headers.get("x-forwarded-host", "")
+        proto = headers.get("x-forwarded-proto", "https")
+        if host and not host.startswith("localhost") and not host.startswith("127.0.0.1"):
+            return f"{proto}://{host}".rstrip("/")
+    except Exception:
+        pass
+
+    return DEFAULT_APP_URL
+
+
 def load_attendance() -> pd.DataFrame:
     with _file_lock:
         if not ATTENDANCE_FILE.exists():
@@ -145,9 +168,9 @@ elif page == "QR Code Attendance (Admin)":
     with col2:
         base_url = st.text_input(
             "Base App URL",
-            value="http://localhost:8501",
-            help="Use your laptop's Wi-Fi IP (e.g., http://192.168.1.15:8501) for phones.",
-        ).rstrip("/")
+            value=get_base_url(),
+            help="Loaded from Streamlit Cloud Secrets (APP_URL).",
+        ).strip().rstrip("/")
 
     register_url = f"{base_url}/?page=register"
     attendance_url = f"{base_url}/?page=mark&date={date_str}"
@@ -199,38 +222,4 @@ elif page == "Mark Attendance (Student)":
             df.at[idx, target_date] = "P"
             save_attendance(df)
             st.success(
-                f"Marked Present: SNo {df.at[idx, 'SNo']} | {df.at[idx, 'Name']} | {target_date}"
-            )
-
-
-# ----------------------------
-# Page 4: Attendance Sheet
-# ----------------------------
-else:
-    st.title("Attendance Sheet")
-
-    df = load_attendance()
-    date_cols = [c for c in df.columns if c not in BASE_COLUMNS]
-    selected_view_date = (
-        st.selectbox("Summary for Date", date_cols, index=len(date_cols) - 1)
-        if date_cols
-        else date.today().strftime("%d-%m-%Y")
-    )
-
-    total = len(df)
-    present = int((df[selected_view_date] == "P").sum()) if selected_view_date in df.columns else 0
-    absent = max(0, total - present)
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Total Registered", total)
-    c2.metric("Present", present)
-    c3.metric("Absent", absent)
-
-    st.dataframe(df, use_container_width=True, hide_index=True)
-
-    st.download_button(
-        label="Download attendance.csv",
-        data=df.to_csv(index=False).encode("utf-8"),
-        file_name="attendance.csv",
-        mime="text/csv",
-    )
+                f"Marked Present: SNo {df.at[idx, 'SNo']} | {df.at[idx, 'Name']} | {target_date
